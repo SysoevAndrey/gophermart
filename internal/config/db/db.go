@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 
@@ -11,16 +12,17 @@ import (
 	"github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jmoiron/sqlx"
 	"go.uber.org/zap"
 )
 
-func NewDB() (*sql.DB, error) {
-	db, err := sql.Open("pgx", config.Config.DatabaseURI)
+func New(ctx context.Context) (*sqlx.DB, error) {
+	db, err := sqlx.ConnectContext(ctx, "pgx", config.Config.DatabaseURI)
 	if err != nil {
 		return nil, err
 	}
 
-	if err = runMigrations(db); err != nil {
+	if err = runMigrations(db.DB); err != nil {
 		return nil, err
 	}
 

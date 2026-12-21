@@ -1,13 +1,19 @@
 package main
 
 import (
+	"context"
 	"log"
-	"net/http"
 
 	"github.com/SysoevAndrey/gophermart/internal/config"
 	"github.com/SysoevAndrey/gophermart/internal/config/db"
+	"github.com/SysoevAndrey/gophermart/internal/handler/auth"
+	"github.com/SysoevAndrey/gophermart/internal/handler/middleware"
 	"github.com/SysoevAndrey/gophermart/internal/logger"
+	"github.com/SysoevAndrey/gophermart/internal/repository"
+	"github.com/SysoevAndrey/gophermart/internal/service/hash"
+	"github.com/SysoevAndrey/gophermart/internal/service/token"
 	"github.com/gin-gonic/gin"
+	"github.com/jmoiron/sqlx"
 	"go.uber.org/zap"
 )
 
@@ -26,25 +32,44 @@ func run() error {
 		return err
 	}
 
-	_, err := db.NewDB()
+	ctx := context.Background()
+
+	db, err := db.New(ctx)
 	if err != nil {
 		return err
 	}
 
-	router := newRouter()
+	router := newRouter(db)
 
 	logger.Log.Info("server started", zap.String("address", config.Config.RunAddress))
 	return router.Run(config.Config.RunAddress)
 }
 
-func newRouter() *gin.Engine {
+func newRouter(db *sqlx.DB) *gin.Engine {
+	storage := repository.NewDBStorage(db)
+	tokenManager := token.NewManager(config.Config.AuthKey)
+	hasher := hash.Bcrypt{}
+
+	authHandler := auth.NewHandler(storage, tokenManager, hasher)
+
 	r := gin.New()
 
 	r.Use(gin.Recovery())
 
-	r.POST("/ping", func(ctx *gin.Context) {
-		ctx.String(http.StatusOK, "pong")
-	})
+	public := r.Group("/api/user")
+
+	public.POST("/register", authHandler.Register)
+	public.POST("/login", authHandler.Login)
+
+	private := r.Group("/api/user", middleware.Auth(tokenManager))
+
+	private.GET("/orders", func(ctx *gin.Context) {})
+	private.POST("/orders", func(ctx *gin.Context) {})
+
+	private.GET("/balance", func(ctx *gin.Context) {})
+	private.POST("/balance/withdraw", func(ctx *gin.Context) {})
+
+	private.GET("/withdrawals", func(ctx *gin.Context) {})
 
 	return r
 }
