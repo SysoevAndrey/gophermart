@@ -8,6 +8,7 @@ import (
 	"github.com/SysoevAndrey/gophermart/internal/config/db"
 	"github.com/SysoevAndrey/gophermart/internal/handler/auth"
 	"github.com/SysoevAndrey/gophermart/internal/handler/middleware"
+	"github.com/SysoevAndrey/gophermart/internal/handler/orders"
 	"github.com/SysoevAndrey/gophermart/internal/logger"
 	"github.com/SysoevAndrey/gophermart/internal/repository"
 	"github.com/SysoevAndrey/gophermart/internal/service/hash"
@@ -51,6 +52,7 @@ func newRouter(db *sqlx.DB) *gin.Engine {
 	hasher := hash.Bcrypt{}
 
 	authHandler := auth.NewHandler(storage, tokenManager, hasher)
+	ordersHandler := orders.NewHandler(storage)
 
 	r := gin.New()
 
@@ -63,8 +65,8 @@ func newRouter(db *sqlx.DB) *gin.Engine {
 
 	private := r.Group("/api/user", middleware.Auth(tokenManager))
 
-	private.GET("/orders", func(ctx *gin.Context) {})
-	private.POST("/orders", func(ctx *gin.Context) {})
+	private.GET("/orders", ordersHandler.GetOrders)
+	private.POST("/orders", ordersHandler.CreateOrder)
 
 	private.GET("/balance", func(ctx *gin.Context) {})
 	private.POST("/balance/withdraw", func(ctx *gin.Context) {})
