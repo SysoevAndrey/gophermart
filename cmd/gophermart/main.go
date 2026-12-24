@@ -7,6 +7,7 @@ import (
 	"github.com/SysoevAndrey/gophermart/internal/config"
 	"github.com/SysoevAndrey/gophermart/internal/config/db"
 	"github.com/SysoevAndrey/gophermart/internal/handler/auth"
+	"github.com/SysoevAndrey/gophermart/internal/handler/balance"
 	"github.com/SysoevAndrey/gophermart/internal/handler/middleware"
 	"github.com/SysoevAndrey/gophermart/internal/handler/orders"
 	"github.com/SysoevAndrey/gophermart/internal/logger"
@@ -53,6 +54,7 @@ func newRouter(db *sqlx.DB) *gin.Engine {
 
 	authHandler := auth.NewHandler(storage, tokenManager, hasher)
 	ordersHandler := orders.NewHandler(storage)
+	balanceHandler := balance.NewHandler(storage)
 
 	r := gin.New()
 
@@ -68,9 +70,8 @@ func newRouter(db *sqlx.DB) *gin.Engine {
 	private.GET("/orders", ordersHandler.GetOrders)
 	private.POST("/orders", ordersHandler.CreateOrder)
 
-	private.GET("/balance", func(ctx *gin.Context) {})
+	private.GET("/balance", balanceHandler.GetBalance)
 	private.POST("/balance/withdraw", func(ctx *gin.Context) {})
-
 	private.GET("/withdrawals", func(ctx *gin.Context) {})
 
 	return r

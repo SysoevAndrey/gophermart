@@ -3,14 +3,13 @@ package orders
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/SysoevAndrey/gophermart/internal/handler/middleware"
+	"github.com/SysoevAndrey/gophermart/internal/handler/middleware/authtest"
 	"github.com/SysoevAndrey/gophermart/internal/model"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -67,23 +66,6 @@ func (s *storageMock) GetOrders(ctx context.Context, userID int) ([]model.Order,
 	}
 
 	return orders, nil
-}
-
-type parser struct{}
-
-func (p parser) Parse(tokenString string) (int, error) {
-	chunks := strings.Split(tokenString, ".")
-
-	userID, err := strconv.Atoi(chunks[0])
-	if err != nil {
-		return 0, err
-	}
-
-	if chunks[1] == "signed_token" {
-		return userID, nil
-	}
-
-	return 0, model.ErrInvalidValue
 }
 
 func TestHandler_CreateOrder(t *testing.T) {
@@ -146,7 +128,7 @@ func TestHandler_CreateOrder(t *testing.T) {
 
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodPost, "/", body)
-			req.Header.Set("Authorization", fmt.Sprintf("Bearer %d.signed_token", tt.userID))
+			authtest.Authorize(req, tt.userID)
 
 			s := storageMock{
 				storageErrors: tt.storageErrors,
@@ -156,7 +138,7 @@ func TestHandler_CreateOrder(t *testing.T) {
 				s.orders = tt.orders
 			}
 
-			p := parser{}
+			p := authtest.NewParser()
 
 			h := NewHandler(&s)
 
@@ -222,7 +204,7 @@ func TestHandler_GetOrders(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
-			req.Header.Set("Authorization", fmt.Sprintf("Bearer %d.signed_token", tt.userID))
+			authtest.Authorize(req, tt.userID)
 
 			s := storageMock{
 				storageErrors: tt.storageErrors,
@@ -232,7 +214,7 @@ func TestHandler_GetOrders(t *testing.T) {
 				s.orders = tt.orders
 			}
 
-			p := parser{}
+			p := authtest.NewParser()
 
 			h := NewHandler(&s)
 

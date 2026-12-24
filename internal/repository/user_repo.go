@@ -11,19 +11,38 @@ import (
 )
 
 func (s *DBStorage) CreateUser(ctx context.Context, user model.User) (*model.User, error) {
-	query := `
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	userQuery := `
 		INSERT INTO users (login, password_hash)
 		VALUES ($1, $2)
 		RETURNING id, login, password_hash
 	`
 
 	var createdUser model.User
-	err := s.db.GetContext(ctx, &createdUser, query, user.Login, user.PasswordHash)
+	err = tx.GetContext(ctx, &createdUser, userQuery, user.Login, user.PasswordHash)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
 		return nil, model.ErrConflict
 	}
 	if err != nil {
+		return nil, err
+	}
+
+	balanceQuery := `
+		INSERT INTO balances (user_id)
+		VALUES ($1)
+	`
+
+	if _, err = tx.ExecContext(ctx, balanceQuery, createdUser.ID); err != nil {
+		return nil, err
+	}
+
+	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
 

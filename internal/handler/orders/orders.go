@@ -14,14 +14,14 @@ import (
 )
 
 type Handler struct {
-	orderStorage OrderStorage
+	storage Storage
 }
 
-func NewHandler(orderStorage OrderStorage) *Handler {
-	return &Handler{orderStorage: orderStorage}
+func NewHandler(storage Storage) *Handler {
+	return &Handler{storage: storage}
 }
 
-type OrderStorage interface {
+type Storage interface {
 	CreateOrder(ctx context.Context, number string, userID int) (*model.Order, error)
 	GetOrder(ctx context.Context, number string) (*model.Order, error)
 	GetOrders(ctx context.Context, userID int) ([]model.Order, error)
@@ -50,11 +50,11 @@ func (h *Handler) CreateOrder(ctx *gin.Context) {
 		return
 	}
 
-	order, err := h.orderStorage.CreateOrder(ctx.Request.Context(), number, userID)
+	order, err := h.storage.CreateOrder(ctx.Request.Context(), number, userID)
 	duplicated := errors.Is(err, model.ErrConflict)
 
 	if duplicated {
-		order, err = h.orderStorage.GetOrder(ctx.Request.Context(), number)
+		order, err = h.storage.GetOrder(ctx.Request.Context(), number)
 		if err != nil {
 			logger.Log.Error("failed to get existing order", zap.Error(err))
 			ctx.Status(http.StatusInternalServerError)
@@ -96,7 +96,7 @@ func (h *Handler) GetOrders(ctx *gin.Context) {
 		return
 	}
 
-	orders, err := h.orderStorage.GetOrders(ctx.Request.Context(), userID)
+	orders, err := h.storage.GetOrders(ctx.Request.Context(), userID)
 	if err != nil {
 		logger.Log.Error(
 			"failed to get orders",

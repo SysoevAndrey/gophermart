@@ -5,20 +5,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/SysoevAndrey/gophermart/internal/model"
+	"github.com/SysoevAndrey/gophermart/internal/handler/middleware/authtest"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 )
-
-type parser struct{}
-
-func (p parser) Parse(tokenString string) (int, error) {
-	if tokenString == "signed_token" {
-		return 42, nil
-	}
-
-	return 0, model.ErrInvalidValue
-}
 
 func TestAuth(t *testing.T) {
 	type want struct {
@@ -35,7 +25,7 @@ func TestAuth(t *testing.T) {
 		{
 			name: "checks Authorization header",
 			setupRequest: func(r *http.Request) {
-				r.Header.Set("Authorization", "Bearer signed_token")
+				r.Header.Set("Authorization", "Bearer 42.signed_token")
 			},
 			want: want{
 				calls:  1,
@@ -53,7 +43,7 @@ func TestAuth(t *testing.T) {
 		{
 			name: "throws 401 on Authorization header type mismatch",
 			setupRequest: func(r *http.Request) {
-				r.Header.Set("Authorization", "Basic signed_token")
+				r.Header.Set("Authorization", "Basic 42.signed_token")
 			},
 			want: want{
 				calls:  0,
@@ -73,7 +63,7 @@ func TestAuth(t *testing.T) {
 		{
 			name: "throws 401 on parser error",
 			setupRequest: func(r *http.Request) {
-				r.Header.Set("Authorization", "Bearer invalid_token")
+				r.Header.Set("Authorization", "Bearer 42.invalid_token")
 			},
 			want: want{
 				calls:  0,
@@ -93,7 +83,7 @@ func TestAuth(t *testing.T) {
 				tt.setupRequest(req)
 			}
 
-			p := parser{}
+			p := authtest.NewParser()
 
 			r := gin.New()
 			r.Use(Auth(p))
