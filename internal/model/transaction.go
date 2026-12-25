@@ -22,3 +22,9 @@ type TransactionRequestPayload struct {
 	Order string `json:"order" binding:"required"`
 	Sum   Amount `json:"sum"`
 }
+
+type TransactionResponsePayload struct {
+	Order       string    `json:"order"`
+	Sum         Amount    `json:"sum"`
+	ProcessedAt time.Time `json:"processed_at"`
+}

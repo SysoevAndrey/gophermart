@@ -50,13 +50,13 @@ func (s *DBStorage) GetOrders(ctx context.Context, userID int) ([]model.Order, e
 		SELECT o.id, o.user_id, o.number, o.status, t.diff AS accrual , o.uploaded_at
 		FROM orders o
 		LEFT JOIN transactions t 
-		ON o.number = t.order_number AND t.type = 'accrual'
+		ON o.number = t.order_number AND t.type = $2
 		WHERE o.user_id = $1
 		ORDER BY o.uploaded_at DESC
 	`
 
 	var orders []model.Order
-	err := s.db.SelectContext(ctx, &orders, query, userID)
+	err := s.db.SelectContext(ctx, &orders, query, userID, model.TransactionTypeAccrual)
 	if err != nil {
 		return nil, err
 	}

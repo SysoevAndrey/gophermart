@@ -29,6 +29,7 @@ type Storage interface {
 		sum model.Amount,
 		userID int,
 	) error
+	GetWithdrawals(ctx context.Context, userID int) ([]model.Transaction, error)
 }
 
 func (h *Handler) GetBalance(ctx *gin.Context) {
@@ -103,4 +104,42 @@ func (h *Handler) Withdraw(ctx *gin.Context) {
 
 	logger.Log.Debug("sending 200 to user", zap.Int("user_id", userID))
 	ctx.Status(http.StatusOK)
+}
+
+func (h *Handler) GetWithdrawals(ctx *gin.Context) {
+	userID, found := middleware.UserID(ctx)
+	if !found {
+		logger.Log.Error("failed to get user id from request context")
+		ctx.Status(http.StatusUnauthorized)
+		return
+	}
+
+	transactions, err := h.storage.GetWithdrawals(ctx.Request.Context(), userID)
+	if err != nil {
+		logger.Log.Error(
+			"failed to get user withdrawals",
+			zap.Error(err),
+			zap.Int("user_id", userID),
+		)
+		ctx.Status(http.StatusInternalServerError)
+		return
+	}
+
+	if len(transactions) == 0 {
+		logger.Log.Debug("no found withdrawals for user", zap.Int("user_id", userID))
+		ctx.Status(http.StatusNoContent)
+		return
+	}
+
+	var withdrawals []model.TransactionResponsePayload
+	for _, t := range transactions {
+		withdrawals = append(withdrawals, model.TransactionResponsePayload{
+			Order:       t.OrderNumber,
+			Sum:         t.Diff,
+			ProcessedAt: t.ProcessedAt,
+		})
+	}
+
+	logger.Log.Debug("sending withdrawals to user", zap.Int("user_id", userID))
+	ctx.JSON(http.StatusOK, withdrawals)
 }

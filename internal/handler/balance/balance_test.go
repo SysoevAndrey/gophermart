@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SysoevAndrey/gophermart/internal/handler/middleware"
 	"github.com/SysoevAndrey/gophermart/internal/handler/middleware/authtest"
@@ -16,8 +17,14 @@ import (
 )
 
 type storageMock struct {
-	balances map[int]model.Balance
-	err      error
+	balances     map[int]model.Balance
+	transactions map[int][]model.Transaction
+	err          error
+}
+
+type transaction struct {
+	tType model.TransactionType
+	diff  model.Amount
 }
 
 func (s *storageMock) GetBalance(ctx context.Context, userID int) (*model.Balance, error) {
@@ -56,6 +63,26 @@ func (s *storageMock) Withdraw(
 	return nil
 }
 
+func (s *storageMock) GetWithdrawals(ctx context.Context, userID int) ([]model.Transaction, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+
+	transactions, found := s.transactions[userID]
+	if !found {
+		return []model.Transaction{}, nil
+	}
+
+	var withdrawals []model.Transaction
+	for _, t := range transactions {
+		if t.Type == model.TransactionTypeWithdrawal {
+			withdrawals = append(withdrawals, t)
+		}
+	}
+
+	return withdrawals, nil
+}
+
 func TestHandler_GetBalance(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -91,7 +118,8 @@ func TestHandler_GetBalance(t *testing.T) {
 						Withdrawn: 4200,
 					},
 				},
-				err: tt.err,
+				transactions: map[int][]model.Transaction{},
+				err:          tt.err,
 			}
 
 			p := authtest.NewParser()
@@ -180,7 +208,8 @@ func TestHandler_Withdraw(t *testing.T) {
 						Withdrawn: 4200,
 					},
 				},
-				err: tt.err,
+				transactions: map[int][]model.Transaction{},
+				err:          tt.err,
 			}
 
 			p := authtest.NewParser()
@@ -198,6 +227,110 @@ func TestHandler_Withdraw(t *testing.T) {
 			if tt.wantBalance != nil {
 				assert.Equal(t, tt.wantBalance.Current, s.balances[42].Current)
 				assert.Equal(t, tt.wantBalance.Withdrawn, s.balances[42].Withdrawn)
+			}
+		})
+	}
+}
+
+func TestHandler_GetWithdrawals(t *testing.T) {
+	tests := []struct {
+		name     string
+		seed     bool
+		err      error
+		wantCode int
+		wantBody bool
+	}{
+		{
+			name:     "returns 200 with user withdrawals",
+			seed:     true,
+			wantCode: http.StatusOK,
+			wantBody: true,
+		},
+		{
+			name:     "returns 204 when no withdrawals found",
+			wantCode: http.StatusNoContent,
+		},
+		{
+			name:     "returns 500 on storage error",
+			err:      errors.New("failed to get withdrawals"),
+			wantCode: http.StatusInternalServerError,
+		},
+	}
+
+	gin.SetMode(gin.TestMode)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			authtest.Authorize(req, 42)
+
+			s := storageMock{
+				balances: map[int]model.Balance{
+					42: {
+						UserID:    42,
+						Current:   50050,
+						Withdrawn: 4200,
+					},
+				},
+				transactions: map[int][]model.Transaction{},
+				err:          tt.err,
+			}
+
+			if tt.seed {
+				s.transactions = map[int][]model.Transaction{
+					42: {
+						{
+							OrderNumber: "5555555555554444",
+							Type:        model.TransactionTypeWithdrawal,
+							Diff:        2068,
+							ProcessedAt: time.Date(2026, time.December, 25, 20, 18, 0, 0, time.UTC),
+						},
+						{
+							OrderNumber: "4012888888881881",
+							Type:        model.TransactionTypeWithdrawal,
+							Diff:        2132,
+							ProcessedAt: time.Date(2026, time.December, 25, 20, 16, 0, 0, time.UTC),
+						},
+						{
+							OrderNumber: "4111111111111111",
+							Type:        model.TransactionTypeAccrual,
+							Diff:        54250,
+							ProcessedAt: time.Date(2026, time.December, 25, 20, 12, 0, 0, time.UTC),
+						},
+					},
+				}
+			}
+
+			p := authtest.NewParser()
+
+			h := NewHandler(&s)
+
+			r := gin.New()
+			r.Use(middleware.Auth(p))
+			r.GET("/", h.GetWithdrawals)
+
+			r.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantCode, rec.Code)
+
+			if tt.wantBody {
+				assert.JSONEq(
+					t,
+					`[
+						{
+							"order": "5555555555554444",
+							"sum": 20.68,
+							"processed_at": "2026-12-25T20:18:00Z"
+						},
+						{
+							"order": "4012888888881881",
+							"sum": 21.32,
+							"processed_at": "2026-12-25T20:16:00Z"
+						}
+					]`,
+					rec.Body.String(),
+				)
 			}
 		})
 	}

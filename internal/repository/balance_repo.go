@@ -85,3 +85,20 @@ func (s *DBStorage) Withdraw(
 
 	return tx.Commit()
 }
+
+func (s *DBStorage) GetWithdrawals(ctx context.Context, userID int) ([]model.Transaction, error) {
+	query := `
+		SELECT id, user_id, order_number, diff, type, processed_at
+		FROM transactions
+		WHERE user_id = $1 AND type = $2
+		ORDER BY processed_at DESC
+	`
+
+	var withdrawals []model.Transaction
+	err := s.db.SelectContext(ctx, &withdrawals, query, userID, model.TransactionTypeWithdrawal)
+	if err != nil {
+		return nil, err
+	}
+
+	return withdrawals, nil
+}
