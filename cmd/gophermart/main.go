@@ -71,7 +71,7 @@ func newRouter(db *sqlx.DB) *gin.Engine {
 	private.POST("/orders", ordersHandler.CreateOrder)
 
 	private.GET("/balance", balanceHandler.GetBalance)
-	private.POST("/balance/withdraw", func(ctx *gin.Context) {})
+	private.POST("/balance/withdraw", balanceHandler.Withdraw)
 	private.GET("/withdrawals", func(ctx *gin.Context) {})
 
 	return r

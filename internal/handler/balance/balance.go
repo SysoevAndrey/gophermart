@@ -2,11 +2,13 @@ package balance
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/SysoevAndrey/gophermart/internal/handler/middleware"
 	"github.com/SysoevAndrey/gophermart/internal/logger"
 	"github.com/SysoevAndrey/gophermart/internal/model"
+	"github.com/SysoevAndrey/gophermart/internal/service/luhn"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -21,6 +23,12 @@ func NewHandler(storage Storage) *Handler {
 
 type Storage interface {
 	GetBalance(ctx context.Context, userID int) (*model.Balance, error)
+	Withdraw(
+		ctx context.Context,
+		order string,
+		sum model.Amount,
+		userID int,
+	) error
 }
 
 func (h *Handler) GetBalance(ctx *gin.Context) {
@@ -44,4 +52,55 @@ func (h *Handler) GetBalance(ctx *gin.Context) {
 
 	logger.Log.Debug("sending balance to user", zap.Int("user_id", userID))
 	ctx.JSON(http.StatusOK, balance)
+}
+
+func (h *Handler) Withdraw(ctx *gin.Context) {
+	userID, found := middleware.UserID(ctx)
+	if !found {
+		logger.Log.Error("failed to get user id from request context")
+		ctx.Status(http.StatusUnauthorized)
+		return
+	}
+
+	var payload model.TransactionRequestPayload
+	if err := ctx.BindJSON(&payload); err != nil {
+		logger.Log.Info("failed to parse payload", zap.Error(err))
+		return
+	}
+
+	if isValid := luhn.IsValid([]byte(payload.Order)); !isValid {
+		logger.Log.Info("order number is not valid", zap.String("number", payload.Order))
+		ctx.Status(http.StatusUnprocessableEntity)
+		return
+	}
+
+	if payload.Sum <= 0 {
+		logger.Log.Info("sum is not valid", zap.Int64("sum", int64(payload.Sum)))
+		ctx.Status(http.StatusUnprocessableEntity)
+		return
+	}
+
+	err := h.storage.Withdraw(ctx.Request.Context(), payload.Order, payload.Sum, userID)
+	if errors.Is(err, model.ErrInsufficientFunds) {
+		logger.Log.Info(
+			"user balance is not enough for withdrawal",
+			zap.Error(err),
+			zap.Int("user_id", userID),
+		)
+		ctx.Status(http.StatusPaymentRequired)
+		return
+	}
+	if errors.Is(err, model.ErrConflict) {
+		logger.Log.Info("withdrawal for this order already exists", zap.Error(err))
+		ctx.Status(http.StatusConflict)
+		return
+	}
+	if err != nil {
+		logger.Log.Error("failed to withdraw funds", zap.Error(err))
+		ctx.Status(http.StatusInternalServerError)
+		return
+	}
+
+	logger.Log.Debug("sending 200 to user", zap.Int("user_id", userID))
+	ctx.Status(http.StatusOK)
 }
