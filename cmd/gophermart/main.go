@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"log"
+	"time"
 
+	"github.com/SysoevAndrey/gophermart/internal/accrual"
 	"github.com/SysoevAndrey/gophermart/internal/config"
 	"github.com/SysoevAndrey/gophermart/internal/config/db"
 	"github.com/SysoevAndrey/gophermart/internal/handler/auth"
@@ -15,7 +17,6 @@ import (
 	"github.com/SysoevAndrey/gophermart/internal/service/hash"
 	"github.com/SysoevAndrey/gophermart/internal/service/token"
 	"github.com/gin-gonic/gin"
-	"github.com/jmoiron/sqlx"
 	"go.uber.org/zap"
 )
 
@@ -41,14 +42,20 @@ func run() error {
 		return err
 	}
 
-	router := newRouter(db)
+	storage := repository.NewDBStorage(db)
+
+	router := newRouter(storage)
+
+	client := accrual.NewClient(config.Config.AccrualSystemAddress, time.Second)
+	poller := accrual.NewPoller(client, storage)
+
+	go poller.Run(ctx)
 
 	logger.Log.Info("server started", zap.String("address", config.Config.RunAddress))
 	return router.Run(config.Config.RunAddress)
 }
 
-func newRouter(db *sqlx.DB) *gin.Engine {
-	storage := repository.NewDBStorage(db)
+func newRouter(storage *repository.DBStorage) *gin.Engine {
 	tokenManager := token.NewManager(config.Config.AuthKey)
 	hasher := hash.Bcrypt{}
 

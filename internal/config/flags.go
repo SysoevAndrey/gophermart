@@ -2,6 +2,8 @@ package config
 
 import (
 	"flag"
+	"fmt"
+	"strings"
 
 	"github.com/caarlos0/env"
 )
@@ -25,6 +27,10 @@ func ParseFlags() error {
 	err := env.Parse(&Config)
 	if err != nil {
 		return err
+	}
+
+	if !strings.HasPrefix(Config.AccrualSystemAddress, "http://") {
+		Config.AccrualSystemAddress = fmt.Sprintf("http://%s", Config.AccrualSystemAddress)
 	}
 
 	return nil

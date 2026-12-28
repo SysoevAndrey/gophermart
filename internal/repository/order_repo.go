@@ -63,3 +63,116 @@ func (s *DBStorage) GetOrders(ctx context.Context, userID int) ([]model.Order, e
 
 	return orders, nil
 }
+
+func (s *DBStorage) GetPendingOrders(ctx context.Context) ([]model.Order, error) {
+	query := `
+		SELECT id, user_id, number, status, uploaded_at
+		FROM orders
+		WHERE status IN ($1, $2)
+	`
+
+	var orders []model.Order
+	err := s.db.SelectContext(ctx, &orders, query, model.OrderStatusNew, model.OrderStatusProcessing)
+	if err != nil {
+		return nil, err
+	}
+
+	return orders, nil
+}
+
+func (s *DBStorage) SetOrderProcessing(ctx context.Context, order model.Order) error {
+	query := `
+		UPDATE orders
+		SET status = $1
+		WHERE id = $2 AND status = $3
+	`
+
+	_, err := s.db.ExecContext(ctx, query, model.OrderStatusProcessing, order.ID, model.OrderStatusNew)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (s *DBStorage) SetOrderInvalid(ctx context.Context, order model.Order) error {
+	query := `
+		UPDATE orders
+		SET status = $1
+		WHERE id = $2 AND status IN ($3, $4)
+	`
+
+	_, err := s.db.ExecContext(
+		ctx,
+		query,
+		model.OrderStatusInvalid, order.ID, model.OrderStatusNew, model.OrderStatusProcessing,
+	)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (s *DBStorage) SetOrderProcessed(ctx context.Context, order model.Order, accrual *model.Amount) error {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	updateOrderQuery := `
+		UPDATE orders
+		SET status = $1
+		WHERE id = $2 AND status NOT IN ($1, $3)
+	`
+
+	res, err := tx.ExecContext(
+		ctx,
+		updateOrderQuery,
+		model.OrderStatusProcessed, order.ID, model.OrderStatusInvalid,
+	)
+	if err != nil {
+		return err
+	}
+
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return nil
+	}
+
+	if accrual != nil {
+		createTransactionQuery := `
+			INSERT INTO transactions (user_id, order_number, diff, type)
+			VALUES ($1, $2, $3, $4)
+		`
+
+		_, err = tx.ExecContext(
+			ctx, createTransactionQuery,
+			order.UserID, order.Number, accrual, model.TransactionTypeAccrual,
+		)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
+			return model.ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+
+		updateBalanceQuery := `
+		UPDATE balances
+		SET current = current + $1
+		WHERE user_id = $2
+	`
+
+		_, err = tx.ExecContext(ctx, updateBalanceQuery, accrual, order.UserID)
+		if err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}

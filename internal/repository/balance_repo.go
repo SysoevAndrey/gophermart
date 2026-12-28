@@ -68,7 +68,6 @@ func (s *DBStorage) Withdraw(
 	createTransactionQuery := `
 		INSERT INTO transactions (user_id, order_number, diff, type)
 		VALUES ($1, $2, $3, $4)
-		RETURNING id, user_id, order_number, diff, type, processed_at
 	`
 
 	_, err = tx.ExecContext(
