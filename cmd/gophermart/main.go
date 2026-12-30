@@ -2,22 +2,18 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"os/signal"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/SysoevAndrey/gophermart/internal/accrual"
 	"github.com/SysoevAndrey/gophermart/internal/config"
 	"github.com/SysoevAndrey/gophermart/internal/config/db"
-	"github.com/SysoevAndrey/gophermart/internal/handler/auth"
-	"github.com/SysoevAndrey/gophermart/internal/handler/balance"
-	"github.com/SysoevAndrey/gophermart/internal/handler/middleware"
-	"github.com/SysoevAndrey/gophermart/internal/handler/orders"
 	"github.com/SysoevAndrey/gophermart/internal/logger"
 	"github.com/SysoevAndrey/gophermart/internal/repository"
-	"github.com/SysoevAndrey/gophermart/internal/service/hash"
-	"github.com/SysoevAndrey/gophermart/internal/service/token"
-	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
 )
 
 func main() {
@@ -26,7 +22,7 @@ func main() {
 	}
 
 	if err := run(); err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
 }
 
@@ -35,51 +31,34 @@ func run() error {
 		return err
 	}
 
-	ctx := context.Background()
+	var wg sync.WaitGroup
 
-	db, err := db.New(ctx)
+	rootCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	conn, err := db.New(rootCtx)
 	if err != nil {
 		return err
 	}
 
-	storage := repository.NewDBStorage(db)
-
-	router := newRouter(storage)
+	storage := repository.NewDBStorage(conn)
 
 	client := accrual.NewClient(config.Config.AccrualSystemAddress, time.Second)
 	poller := accrual.NewPoller(client, storage)
 
-	go poller.Run(ctx)
+	wg.Go(func() {
+		poller.Run(rootCtx)
+	})
 
-	logger.Log.Info("server started", zap.String("address", config.Config.RunAddress))
-	return router.Run(config.Config.RunAddress)
-}
+	router := newRouter(storage)
+	serverErr := runServer(rootCtx, router)
+	err = errors.Join(err, serverErr)
 
-func newRouter(storage *repository.DBStorage) *gin.Engine {
-	tokenManager := token.NewManager(config.Config.AuthKey)
-	hasher := hash.Bcrypt{}
+	stop()
+	wg.Wait()
 
-	authHandler := auth.NewHandler(storage, tokenManager, hasher)
-	ordersHandler := orders.NewHandler(storage)
-	balanceHandler := balance.NewHandler(storage)
+	dbErr := conn.Close()
+	err = errors.Join(err, dbErr)
 
-	r := gin.New()
-
-	r.Use(gin.Recovery(), middleware.Compress())
-
-	public := r.Group("/api/user")
-
-	public.POST("/register", authHandler.Register)
-	public.POST("/login", authHandler.Login)
-
-	private := r.Group("/api/user", middleware.Auth(tokenManager))
-
-	private.GET("/orders", ordersHandler.GetOrders)
-	private.POST("/orders", ordersHandler.CreateOrder)
-
-	private.GET("/balance", balanceHandler.GetBalance)
-	private.POST("/balance/withdraw", balanceHandler.Withdraw)
-	private.GET("/withdrawals", balanceHandler.GetWithdrawals)
-
-	return r
+	return err
 }
