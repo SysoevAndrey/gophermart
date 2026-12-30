@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/SysoevAndrey/gophermart/internal/logger"
@@ -83,6 +84,7 @@ func (h *Handler) Register(ctx *gin.Context) {
 	}
 
 	logger.Log.Debug("sending access token", zap.String("login", createdUser.Login))
+	ctx.Header("Authorization", fmt.Sprintf("Bearer %s", tokenString))
 	ctx.JSON(http.StatusOK, model.UserAuthResponsePayload{
 		AccessToken: tokenString,
 		TokenType:   "Bearer",
@@ -122,6 +124,7 @@ func (h *Handler) Login(ctx *gin.Context) {
 	}
 
 	logger.Log.Debug("sending access token", zap.String("login", user.Login))
+	ctx.Header("Authorization", fmt.Sprintf("Bearer %s", tokenString))
 	ctx.JSON(http.StatusOK, model.UserAuthResponsePayload{
 		AccessToken: tokenString,
 		TokenType:   "Bearer",

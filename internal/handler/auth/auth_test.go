@@ -171,6 +171,9 @@ func TestHandler_Register(t *testing.T) {
 				passwordHash, found := sm.users["test_user"]
 				require.True(t, found)
 				assert.Equal(t, "qwerty_hashed", passwordHash)
+
+				header := rec.Header().Get("Authorization")
+				assert.Equal(t, "Bearer "+tt.want.token, header)
 			}
 		})
 	}
@@ -262,6 +265,9 @@ func TestHandler_Login(t *testing.T) {
 
 				assert.Equal(t, tt.want.token, body.AccessToken)
 				assert.Equal(t, "Bearer", body.TokenType)
+
+				header := rec.Header().Get("Authorization")
+				assert.Equal(t, "Bearer "+tt.want.token, header)
 			}
 		})
 	}
