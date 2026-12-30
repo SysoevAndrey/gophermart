@@ -1,0 +1,12 @@
+.git
+.gitignore
+.github
+
+.idea
+.vscode
+**/.DS_Store
+
+Dockerfile
+compose.yml
+
+cmd/accrual
