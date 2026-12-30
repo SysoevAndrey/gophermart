@@ -65,7 +65,7 @@ func newRouter(storage *repository.DBStorage) *gin.Engine {
 
 	r := gin.New()
 
-	r.Use(gin.Recovery())
+	r.Use(gin.Recovery(), middleware.Compress())
 
 	public := r.Group("/api/user")
 
